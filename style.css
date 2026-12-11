@@ -1,9 +1,3 @@
-/* =========================================================
-   KostSaver — style.css
-   Mobile-first, tema via CSS custom properties
-   ========================================================= */
-
-/* ---------- Design tokens: Light ---------- */
 :root {
   color-scheme: light;
 
@@ -42,7 +36,6 @@
   --gap: 1.25rem;
 }
 
-/* ---------- Design tokens: Dark ---------- */
 :root[data-theme='dark'] {
   color-scheme: dark;
 
@@ -74,7 +67,6 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
-/* ---------- Transisi tema yang halus (aktif sebentar saat toggle) ---------- */
 html.theme-transition,
 html.theme-transition *,
 html.theme-transition *::before,
@@ -83,7 +75,6 @@ html.theme-transition *::after {
     box-shadow 0.4s ease, fill 0.4s ease, stroke 0.4s ease !important;
 }
 
-/* ---------- Reset & dasar ---------- */
 *,
 *::before,
 *::after {
@@ -171,7 +162,6 @@ button {
   top: 1rem;
 }
 
-/* ---------- Header ---------- */
 .app-header {
   display: flex;
   align-items: center;
@@ -212,7 +202,6 @@ button {
   line-height: 1.3;
 }
 
-/* ---------- Toggle tema ---------- */
 .theme-toggle {
   position: relative;
   flex: none;
@@ -264,7 +253,6 @@ button {
   color: #fff;
 }
 
-/* ---------- Hero / ringkasan ---------- */
 .hero {
   position: relative;
   overflow: hidden;
@@ -375,7 +363,6 @@ button {
   margin-top: var(--gap);
 }
 
-/* Di mobile, wrapper kolom "hilang" sehingga urutan bisa diatur lewat `order` */
 .col {
   display: contents;
 }
@@ -399,7 +386,6 @@ button {
   letter-spacing: -0.01em;
 }
 
-/* ---------- Tombol ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -472,7 +458,6 @@ button {
   color: var(--expense);
 }
 
-/* ---------- Kalender ---------- */
 .cal-header {
   display: flex;
   align-items: center;
@@ -589,7 +574,6 @@ button {
   gap: 0.4rem;
 }
 
-/* ---------- Kartu tanggal ---------- */
 .day-head {
   display: flex;
   align-items: flex-start;
@@ -645,7 +629,6 @@ button {
 .chip-income strong { color: var(--income); }
 .chip-expense strong { color: var(--expense); }
 
-/* ---------- Daftar transaksi ---------- */
 .tx-list {
   display: grid;
   gap: 0.6rem;
@@ -750,7 +733,6 @@ button {
   font-weight: 700;
 }
 
-/* ---------- Form ---------- */
 .form-card form {
   display: grid;
   gap: 1rem;
@@ -897,7 +879,6 @@ button {
   display: none;
 }
 
-/* ---------- Insight ---------- */
 .insight-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -963,7 +944,6 @@ button {
   transition: width 0.6s cubic-bezier(0.3, 0.8, 0.3, 1);
 }
 
-/* ---------- Footer & toast ---------- */
 .app-footer {
   padding-block: 2rem 2.5rem;
   text-align: center;
@@ -1005,7 +985,6 @@ button {
   }
 }
 
-/* ---------- Breakpoint: tablet kecil ---------- */
 @media (min-width: 520px) {
   .container {
     width: min(100% - 3rem, 1120px);
@@ -1044,7 +1023,6 @@ button {
   }
 }
 
-/* ---------- Breakpoint: desktop ---------- */
 @media (min-width: 960px) {
   .app-header {
     padding-block: 1.75rem 0.75rem;
@@ -1114,7 +1092,6 @@ button {
   }
 }
 
-/* ---------- Layar sangat sempit ---------- */
 @media (max-width: 359px) {
   .container {
     width: min(100% - 1.25rem, 1120px);
@@ -1128,7 +1105,6 @@ button {
   }
 }
 
-/* ---------- Aksesibilitas: kurangi gerak ---------- */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

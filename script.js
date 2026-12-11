@@ -1,11 +1,6 @@
-/* =========================================================
-   KostSaver — script.js
-   Vanilla JS: CRUD transaksi, kalender dinamis, tema, LocalStorage
-   ========================================================= */
 (() => {
   'use strict';
 
-  /* ---------- Konstanta ---------- */
   const STORAGE_KEY = 'kostsaver.transactions.v1';
   const THEME_KEY = 'kostsaver.theme';
   const MAX_AMOUNT_DIGITS = 12;
@@ -39,7 +34,6 @@
       '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   };
 
-  /* ---------- Formatter ---------- */
   const rupiahFmt = new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
@@ -56,7 +50,6 @@
   const rupiah = (n) => rupiahFmt.format(n);
   const signed = (type, n) => (type === 'income' ? '+' : '−') + rupiah(n);
 
-  /* ---------- Helper tanggal (semua pakai waktu lokal, bukan UTC) ---------- */
   const pad = (n) => String(n).padStart(2, '0');
   const toISO = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
   const dateToISO = (dt) => toISO(dt.getFullYear(), dt.getMonth(), dt.getDate());
@@ -69,7 +62,6 @@
   const todayISO = () => dateToISO(new Date());
   const formatLong = (iso) => longDateFmt.format(parseISO(iso));
 
-  /* ---------- Helper DOM ---------- */
   const $ = (id) => document.getElementById(id);
 
   function h(tag, props = {}, ...children) {
@@ -131,7 +123,6 @@
   const prefersReducedMotion = () =>
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  /* ---------- Penyimpanan ---------- */
   function loadTransactions() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -179,7 +170,6 @@
       ? window.crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-  /* ---------- State ---------- */
   const startDate = new Date();
   const state = {
     transactions: loadTransactions(),
@@ -189,7 +179,6 @@
     editingId: null,
   };
 
-  /* ---------- Kalkulasi ---------- */
   function sumByType(list) {
     let income = 0;
     let expense = 0;
@@ -204,7 +193,6 @@
   const monthTransactions = () =>
     state.transactions.filter((t) => t.date.startsWith(monthPrefix()));
 
-  /* ---------- Render: ringkasan ---------- */
   function renderSummary() {
     const all = sumByType(state.transactions);
     const balance = all.income - all.expense; // Saldo = Pemasukan − Pengeluaran
@@ -224,16 +212,14 @@
     )}`;
   }
 
-  /* ---------- Render: kalender ---------- */
   function renderCalendar() {
     const { viewYear: y, viewMonth: m } = state;
     els.monthLabel.textContent = monthFmt.format(new Date(y, m, 1));
 
-    const offset = (new Date(y, m, 1).getDay() + 6) % 7; // minggu dimulai hari Senin
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7; 
     const daysInMonth = new Date(y, m + 1, 0).getDate();
     const today = todayISO();
 
-    // Peta tanggal → { income, expense, count } untuk titik indikator
     const info = {};
     for (const t of monthTransactions()) {
       const entry = (info[t.date] = info[t.date] || { income: 0, expense: 0, count: 0 });
@@ -282,7 +268,6 @@
     els.grid.replaceChildren(frag);
   }
 
-  /* ---------- Render: riwayat tanggal terpilih ---------- */
   function renderDay() {
     const iso = state.selectedDate;
     els.dayTitle.textContent = formatLong(iso);
@@ -311,7 +296,7 @@
       'aria-label': label,
       title: label,
     });
-    btn.innerHTML = ICONS[action]; // SVG statis & tepercaya, bukan input pengguna
+    btn.innerHTML = ICONS[action];
     return btn;
   }
 
@@ -337,7 +322,6 @@
     );
   }
 
-  /* ---------- Render: insight pengeluaran bulanan ---------- */
   function renderInsights() {
     const expenses = monthTransactions().filter((t) => t.type === 'expense');
     const total = expenses.reduce((s, t) => s + t.amount, 0);
@@ -386,7 +370,6 @@
     renderInsights();
   }
 
-  /* ---------- Navigasi tanggal ---------- */
   function selectDate(iso) {
     state.selectedDate = iso;
     const dt = parseISO(iso);
@@ -405,7 +388,6 @@
     selectDate(isCurrent ? todayISO() : dateToISO(target));
   }
 
-  /* ---------- Form ---------- */
   const currentType = () => els.form.elements.type.value;
 
   function setType(type) {
@@ -545,7 +527,6 @@
     toast('Catatan dihapus');
   }
 
-  /* ---------- Toast ---------- */
   let toastTimer;
   function toast(message) {
     els.toast.textContent = message;
@@ -554,7 +535,6 @@
     toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2400);
   }
 
-  /* ---------- Tema ---------- */
   let themeTimer;
   function applyTheme(theme, animate) {
     const root = document.documentElement;
@@ -591,14 +571,12 @@
       }
     });
 
-    // Ikuti pengaturan sistem selama pengguna belum memilih manual
     const onSystemChange = (e) => {
       if (!savedTheme()) applyTheme(e.matches ? 'dark' : 'light', true);
     };
     if (media.addEventListener) media.addEventListener('change', onSystemChange);
   }
 
-  /* ---------- Event listeners ---------- */
   function bindEvents() {
     els.prevMonth.addEventListener('click', () => shiftMonth(-1));
     els.nextMonth.addEventListener('click', () => shiftMonth(1));
@@ -639,7 +617,6 @@
       els.amount.value = digits ? Number(digits).toLocaleString('id-ID') : '';
     });
 
-    // Mengganti tanggal di form (mode tambah) menyinkronkan kalender
     els.date.addEventListener('change', () => {
       if (state.editingId || !isValidISO(els.date.value)) return;
       state.selectedDate = els.date.value;
@@ -649,7 +626,6 @@
       renderAll();
     });
 
-    // Sinkronisasi antar tab
     window.addEventListener('storage', (e) => {
       if (e.key === STORAGE_KEY) {
         state.transactions = loadTransactions();
@@ -657,8 +633,7 @@
       }
     });
   }
-
-  /* ---------- Init ---------- */
+  
   function init() {
     initTheme();
     fillCategories('expense');
