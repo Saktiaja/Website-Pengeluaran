@@ -1,554 +1,26 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'kostsaver.transactions.v1';
   const THEME_KEY = 'kostsaver.theme';
-  const MAX_AMOUNT_DIGITS = 12;
 
-  const CATEGORIES = {
-    expense: [
-      { id: 'makanan', label: 'Makanan & Minuman', icon: '🍜' },
-      { id: 'laundry', label: 'Laundry', icon: '🧺' },
-      { id: 'kos', label: 'Bayar Kos', icon: '🏠' },
-      { id: 'transport', label: 'Transportasi', icon: '🛵' },
-      { id: 'pulsa', label: 'Pulsa & Internet', icon: '📱' },
-      { id: 'kuliah', label: 'Kuliah & Tugas', icon: '📚' },
-      { id: 'hiburan', label: 'Hiburan & Jajan', icon: '🎮' },
-      { id: 'kesehatan', label: 'Kesehatan', icon: '💊' },
-      { id: 'lain-keluar', label: 'Lainnya', icon: '🧾' },
-    ],
-    income: [
-      { id: 'kiriman', label: 'Kiriman Ortu', icon: '💌' },
-      { id: 'beasiswa', label: 'Beasiswa', icon: '🎓' },
-      { id: 'kerja', label: 'Kerja Sampingan', icon: '💼' },
-      { id: 'lain-masuk', label: 'Lainnya', icon: '💰' },
-    ],
-  };
-
-  const CAT_BY_ID = {};
-  Object.values(CATEGORIES).flat().forEach((c) => (CAT_BY_ID[c.id] = c));
-
-  const ICONS = {
-    edit: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
-    delete:
-      '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
-  };
-
-  const rupiahFmt = new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
+  const CONFIG = Object.freeze({
+    STORAGE_USER_KEY: 'secure_auth_demo_user_v1',
+    STORAGE_SESSION_KEY: 'secure_auth_demo_session_v1',
+    STORAGE_RATE_KEY: 'secure_auth_demo_rate_v1',
+    REDIRECT_TARGET: 'main/index.html',
+    SESSION_TTL_MS: 2 * 60 * 60 * 1000, // Masa berlaku sesi: 2 jam
+    PROTOCOL_VERSION: 'v1',
+    PBKDF2_ITERATIONS: 25000,
+    SALT_BYTES: 16,
+    IV_BYTES: 16,
+    VERIFIER_WORDS: 8,
+    ENC_KEY_WORDS: 8,
+    MAC_KEY_WORDS: 8,
+    MAX_ATTEMPTS: 5,
+    LOCKOUT_MS: 30000,
   });
-  const longDateFmt = new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-  const monthFmt = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
 
-  const rupiah = (n) => rupiahFmt.format(n);
-  const signed = (type, n) => (type === 'income' ? '+' : '−') + rupiah(n);
-
-  const pad = (n) => String(n).padStart(2, '0');
-  const toISO = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
-  const dateToISO = (dt) => toISO(dt.getFullYear(), dt.getMonth(), dt.getDate());
-  const parseISO = (iso) => {
-    const [y, m, d] = iso.split('-').map(Number);
-    return new Date(y, m - 1, d);
-  };
-  const isValidISO = (s) =>
-    typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && dateToISO(parseISO(s)) === s;
-  const todayISO = () => dateToISO(new Date());
-  const formatLong = (iso) => longDateFmt.format(parseISO(iso));
-
-  const $ = (id) => document.getElementById(id);
-
-  function h(tag, props = {}, ...children) {
-    const node = document.createElement(tag);
-    for (const [key, val] of Object.entries(props)) {
-      if (val === false || val == null) continue;
-      if (key === 'class') node.className = val;
-      else node.setAttribute(key, val === true ? '' : val);
-    }
-    for (const child of children.flat()) {
-      if (child != null) node.append(child);
-    }
-    return node;
-  }
-
-  const els = {
-    hero: $('hero'),
-    totalBalance: $('totalBalance'),
-    heroHint: $('heroHint'),
-    heroMonth: $('heroMonth'),
-    monthIncome: $('monthIncome'),
-    monthExpense: $('monthExpense'),
-
-    monthLabel: $('monthLabel'),
-    prevMonth: $('prevMonth'),
-    nextMonth: $('nextMonth'),
-    todayBtn: $('todayBtn'),
-    grid: $('calendarGrid'),
-
-    dayTitle: $('dayTitle'),
-    dayBadge: $('dayBadge'),
-    dayIncome: $('dayIncome'),
-    dayExpense: $('dayExpense'),
-    dayNet: $('dayNet'),
-    addNoteBtn: $('addNoteBtn'),
-    txList: $('txList'),
-    emptyState: $('emptyState'),
-
-    formCard: $('formCard'),
-    formTitle: $('formTitle'),
-    form: $('txForm'),
-    amount: $('amount'),
-    category: $('category'),
-    description: $('description'),
-    date: $('date'),
-    formError: $('formError'),
-    submitBtn: $('submitBtn'),
-    cancelEdit: $('cancelEdit'),
-
-    insightTotal: $('insightTotal'),
-    insightAvg: $('insightAvg'),
-    insightList: $('insightList'),
-    insightEmpty: $('insightEmpty'),
-
-    themeToggle: $('themeToggle'),
-    toast: $('toast'),
-  };
-
-  const prefersReducedMotion = () =>
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function loadTransactions() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return [];
-      const data = JSON.parse(raw);
-      if (!Array.isArray(data)) return [];
-      return data
-        .filter(
-          (t) =>
-            t &&
-            typeof t.id === 'string' &&
-            (t.type === 'income' || t.type === 'expense') &&
-            Number.isFinite(t.amount) &&
-            t.amount > 0 &&
-            isValidISO(t.date)
-        )
-        .map((t) => ({
-          id: t.id,
-          type: t.type,
-          amount: Math.round(t.amount),
-          category: CAT_BY_ID[t.category]
-            ? t.category
-            : t.type === 'income'
-            ? 'lain-masuk'
-            : 'lain-keluar',
-          description: typeof t.description === 'string' ? t.description.slice(0, 80) : '',
-          date: t.date,
-          createdAt: Number(t.createdAt) || 0,
-        }));
-    } catch {
-      return [];
-    }
-  }
-
-  function saveTransactions() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.transactions));
-    } catch {
-      toast('Gagal menyimpan — penyimpanan browser penuh atau diblokir.');
-    }
-  }
-
-  const newId = () =>
-    window.crypto && typeof window.crypto.randomUUID === 'function'
-      ? window.crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-
-  const startDate = new Date();
-  const state = {
-    transactions: loadTransactions(),
-    viewYear: startDate.getFullYear(),
-    viewMonth: startDate.getMonth(),
-    selectedDate: dateToISO(startDate),
-    editingId: null,
-  };
-
-  function sumByType(list) {
-    let income = 0;
-    let expense = 0;
-    for (const t of list) {
-      if (t.type === 'income') income += t.amount;
-      else expense += t.amount;
-    }
-    return { income, expense };
-  }
-
-  const monthPrefix = () => `${state.viewYear}-${pad(state.viewMonth + 1)}`;
-  const monthTransactions = () =>
-    state.transactions.filter((t) => t.date.startsWith(monthPrefix()));
-
-  function renderSummary() {
-    const all = sumByType(state.transactions);
-    const balance = all.income - all.expense; // Saldo = Pemasukan − Pengeluaran
-    els.totalBalance.textContent = (balance < 0 ? '−' : '') + rupiah(Math.abs(balance));
-    els.hero.classList.toggle('is-negative', balance < 0);
-
-    if (balance < 0) els.heroHint.textContent = 'Saldo minus nih — rem jajan dulu ya 😅';
-    else if (state.transactions.length === 0)
-      els.heroHint.textContent = 'Belum ada catatan. Yuk mulai dari kiriman bulan ini!';
-    else els.heroHint.textContent = 'Total dari seluruh catatan';
-
-    const month = sumByType(monthTransactions());
-    els.monthIncome.textContent = rupiah(month.income);
-    els.monthExpense.textContent = rupiah(month.expense);
-    els.heroMonth.textContent = `Pemasukan & pengeluaran ${monthFmt.format(
-      new Date(state.viewYear, state.viewMonth, 1)
-    )}`;
-  }
-
-  function renderCalendar() {
-    const { viewYear: y, viewMonth: m } = state;
-    els.monthLabel.textContent = monthFmt.format(new Date(y, m, 1));
-
-    const offset = (new Date(y, m, 1).getDay() + 6) % 7; 
-    const daysInMonth = new Date(y, m + 1, 0).getDate();
-    const today = todayISO();
-
-    const info = {};
-    for (const t of monthTransactions()) {
-      const entry = (info[t.date] = info[t.date] || { income: 0, expense: 0, count: 0 });
-      entry[t.type] += t.amount;
-      entry.count += 1;
-    }
-
-    const frag = document.createDocumentFragment();
-
-    for (let i = 0; i < offset; i++) {
-      frag.append(h('span', { class: 'cal-empty', 'aria-hidden': 'true' }));
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = toISO(y, m, d);
-      const data = info[iso];
-      const classes = ['cal-day'];
-      if (iso === today) classes.push('is-today');
-      if (iso === state.selectedDate) classes.push('is-selected');
-      if ((offset + d - 1) % 7 === 6) classes.push('is-sunday');
-
-      const dots = h('span', { class: 'dots', 'aria-hidden': 'true' });
-      if (data && data.income > 0) dots.append(h('span', { class: 'dot income' }));
-      if (data && data.expense > 0) dots.append(h('span', { class: 'dot expense' }));
-
-      const label =
-        formatLong(iso) + (data ? `, ${data.count} catatan` : ', belum ada catatan');
-
-      frag.append(
-        h(
-          'button',
-          {
-            type: 'button',
-            class: classes.join(' '),
-            'data-date': iso,
-            'aria-label': label,
-            'aria-pressed': iso === state.selectedDate ? 'true' : 'false',
-            'aria-current': iso === today ? 'date' : false,
-          },
-          h('span', { class: 'num' }, String(d)),
-          dots
-        )
-      );
-    }
-
-    els.grid.replaceChildren(frag);
-  }
-
-  function renderDay() {
-    const iso = state.selectedDate;
-    els.dayTitle.textContent = formatLong(iso);
-    els.dayBadge.hidden = iso !== todayISO();
-
-    const items = state.transactions
-      .filter((t) => t.date === iso)
-      .sort((a, b) => b.createdAt - a.createdAt);
-
-    const { income, expense } = sumByType(items);
-    const net = income - expense;
-    els.dayIncome.textContent = rupiah(income);
-    els.dayExpense.textContent = rupiah(expense);
-    els.dayNet.textContent = (net < 0 ? '−' : net > 0 ? '+' : '') + rupiah(Math.abs(net));
-
-    els.emptyState.hidden = items.length > 0;
-    els.txList.replaceChildren(...items.map(buildTxItem));
-  }
-
-  function iconButton(action, label, id) {
-    const btn = h('button', {
-      type: 'button',
-      class: action === 'delete' ? 'icon-btn danger' : 'icon-btn',
-      'data-action': action,
-      'data-id': id,
-      'aria-label': label,
-      title: label,
-    });
-    btn.innerHTML = ICONS[action];
-    return btn;
-  }
-
-  function buildTxItem(t) {
-    const cat = CAT_BY_ID[t.category];
-    return h(
-      'li',
-      { class: `tx tx-${t.type}` },
-      h('span', { class: 'tx-icon', 'aria-hidden': 'true' }, cat.icon),
-      h(
-        'div',
-        { class: 'tx-body' },
-        h('p', { class: 'tx-title' }, t.description || cat.label),
-        h('p', { class: 'tx-meta' }, cat.label)
-      ),
-      h('p', { class: 'tx-amount' }, signed(t.type, t.amount)),
-      h(
-        'div',
-        { class: 'tx-actions' },
-        iconButton('edit', 'Edit catatan', t.id),
-        iconButton('delete', 'Hapus catatan', t.id)
-      )
-    );
-  }
-
-  function renderInsights() {
-    const expenses = monthTransactions().filter((t) => t.type === 'expense');
-    const total = expenses.reduce((s, t) => s + t.amount, 0);
-
-    const now = new Date();
-    const isCurrentMonth = now.getFullYear() === state.viewYear && now.getMonth() === state.viewMonth;
-    const days = isCurrentMonth
-      ? now.getDate()
-      : new Date(state.viewYear, state.viewMonth + 1, 0).getDate();
-
-    els.insightTotal.textContent = rupiah(total);
-    els.insightAvg.textContent = rupiah(Math.round(total / days));
-
-    els.insightEmpty.hidden = total > 0;
-
-    const byCat = {};
-    for (const t of expenses) byCat[t.category] = (byCat[t.category] || 0) + t.amount;
-
-    const rows = Object.entries(byCat)
-      .sort((a, b) => b[1] - a[1])
-      .map(([id, amount]) => {
-        const cat = CAT_BY_ID[id];
-        const pct = total ? Math.round((amount / total) * 100) : 0;
-        const fill = h('div', { class: 'bar-fill' });
-        fill.style.setProperty('--w', `${Math.max(pct, 2)}%`);
-        return h(
-          'li',
-          {},
-          h(
-            'div',
-            { class: 'bar-row-head' },
-            h('span', { class: 'name' }, `${cat.icon} ${cat.label}`),
-            h('span', { class: 'val' }, `${rupiah(amount)} · ${pct}%`)
-          ),
-          h('div', { class: 'bar-track', 'aria-hidden': 'true' }, fill)
-        );
-      });
-
-    els.insightList.replaceChildren(...rows);
-  }
-
-  function renderAll() {
-    renderSummary();
-    renderCalendar();
-    renderDay();
-    renderInsights();
-  }
-
-  function selectDate(iso) {
-    state.selectedDate = iso;
-    const dt = parseISO(iso);
-    state.viewYear = dt.getFullYear();
-    state.viewMonth = dt.getMonth();
-    if (state.editingId) resetForm();
-    else els.date.value = iso;
-    renderAll();
-  }
-
-  function shiftMonth(delta) {
-    const target = new Date(state.viewYear, state.viewMonth + delta, 1);
-    const now = new Date();
-    const isCurrent =
-      target.getFullYear() === now.getFullYear() && target.getMonth() === now.getMonth();
-    selectDate(isCurrent ? todayISO() : dateToISO(target));
-  }
-
-  const currentType = () => els.form.elements.type.value;
-
-  function setType(type) {
-    const radio = els.form.querySelector(`input[name="type"][value="${type}"]`);
-    if (radio) radio.checked = true;
-  }
-
-  function fillCategories(type, selectedId) {
-    els.category.replaceChildren(
-      ...CATEGORIES[type].map((c) => h('option', { value: c.id }, `${c.icon}  ${c.label}`))
-    );
-    if (selectedId && CATEGORIES[type].some((c) => c.id === selectedId)) {
-      els.category.value = selectedId;
-    }
-  }
-
-  function updateFormMode() {
-    const editing = Boolean(state.editingId);
-    els.formTitle.textContent = editing ? 'Edit catatan' : 'Catatan baru';
-    els.submitBtn.textContent = editing ? 'Simpan perubahan' : 'Simpan catatan';
-    els.cancelEdit.hidden = !editing;
-    els.formCard.classList.toggle('is-editing', editing);
-  }
-
-  function showError(msg) {
-    els.formError.textContent = msg;
-    els.formError.hidden = false;
-  }
-  function clearError() {
-    els.formError.textContent = '';
-    els.formError.hidden = true;
-  }
-
-  function resetForm() {
-    state.editingId = null;
-    els.amount.value = '';
-    els.description.value = '';
-    fillCategories(currentType());
-    els.date.value = state.selectedDate;
-    clearError();
-    updateFormMode();
-  }
-
-  const parseAmount = (value) => Number(String(value).replace(/\D/g, '')) || 0;
-  const formatAmountInput = (n) => (n > 0 ? n.toLocaleString('id-ID') : '');
-
-  function focusForm() {
-    els.formCard.scrollIntoView({
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-      block: 'center',
-    });
-    els.amount.focus({ preventScroll: true });
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault();
-    clearError();
-
-    const type = currentType();
-    const amount = parseAmount(els.amount.value);
-    const category = els.category.value;
-    const description = els.description.value.trim().slice(0, 80);
-    const date = els.date.value;
-
-    if (amount <= 0) {
-      showError('Isi nominal dulu ya — harus lebih dari 0.');
-      els.amount.focus();
-      return;
-    }
-    if (!CATEGORIES[type].some((c) => c.id === category)) {
-      showError('Pilih kategori yang sesuai.');
-      els.category.focus();
-      return;
-    }
-    if (!isValidISO(date)) {
-      showError('Tanggal belum valid. Pilih tanggal dari kalender atau kolom tanggal.');
-      els.date.focus();
-      return;
-    }
-
-    const wasEditing = Boolean(state.editingId);
-
-    if (wasEditing) {
-      const t = state.transactions.find((x) => x.id === state.editingId);
-      if (t) Object.assign(t, { type, amount, category, description, date });
-    } else {
-      state.transactions.push({
-        id: newId(),
-        type,
-        amount,
-        category,
-        description,
-        date,
-        createdAt: Date.now(),
-      });
-    }
-
-    saveTransactions();
-    state.editingId = null;
-    resetFormFields();
-    selectDate(date);
-    toast(wasEditing ? 'Perubahan disimpan ✓' : 'Catatan ditambahkan ✓');
-  }
-
-  function resetFormFields() {
-    els.amount.value = '';
-    els.description.value = '';
-    fillCategories(currentType());
-    clearError();
-    updateFormMode();
-  }
-
-  function startEdit(id) {
-    const t = state.transactions.find((x) => x.id === id);
-    if (!t) return;
-    state.editingId = id;
-    setType(t.type);
-    fillCategories(t.type, t.category);
-    els.amount.value = formatAmountInput(t.amount);
-    els.description.value = t.description;
-    els.date.value = t.date;
-    clearError();
-    updateFormMode();
-    focusForm();
-  }
-
-  function removeTransaction(id) {
-    const t = state.transactions.find((x) => x.id === id);
-    if (!t) return;
-    const name = t.description || CAT_BY_ID[t.category].label;
-    if (!window.confirm(`Hapus catatan "${name}" (${rupiah(t.amount)})?`)) return;
-
-    state.transactions = state.transactions.filter((x) => x.id !== id);
-    saveTransactions();
-    if (state.editingId === id) resetForm();
-    renderAll();
-    toast('Catatan dihapus');
-  }
-
-  let toastTimer;
-  function toast(message) {
-    els.toast.textContent = message;
-    els.toast.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => els.toast.classList.remove('show'), 2400);
-  }
-
-  let themeTimer;
-  function applyTheme(theme, animate) {
-    const root = document.documentElement;
-    if (animate && !prefersReducedMotion()) {
-      root.classList.add('theme-transition');
-      clearTimeout(themeTimer);
-      themeTimer = setTimeout(() => root.classList.remove('theme-transition'), 500);
-    }
-    root.setAttribute('data-theme', theme);
-    els.themeToggle.setAttribute('aria-checked', String(theme === 'dark'));
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0d0f17' : '#f4f5fb');
-  }
-
+  // Terapkan tema KostSaver sedini mungkin tanpa inline script (aman untuk CSP)
   function savedTheme() {
     try {
       return localStorage.getItem(THEME_KEY);
@@ -557,17 +29,79 @@
     }
   }
 
+  function applyTheme(theme, animate) {
+    const root = document.documentElement;
+    if (animate && !prefersReducedMotion()) {
+      root.classList.add('theme-transition');
+      window.clearTimeout(themeTimer);
+      themeTimer = window.setTimeout(() => root.classList.remove('theme-transition'), 500);
+    }
+    root.setAttribute('data-theme', theme);
+    if (ui.themeToggle) {
+      ui.themeToggle.setAttribute('aria-checked', String(theme === 'dark'));
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0d0f17' : '#f4f5fb');
+  }
+
+  const prefersReducedMotion = () =>
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let themeTimer;
+  let ui = {};
+
+  (function applyInitialTheme() {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    applyTheme(savedTheme() || (media.matches ? 'dark' : 'light'), false);
+  })();
+
+  const state = {
+    mode: 'login',
+    isSubmitting: false,
+    redirectTimer: null,
+  };
+
+  function cacheElements() {
+    ui = {
+      themeToggle: document.getElementById('themeToggle'),
+      tabLogin: document.getElementById('tab-login'),
+      tabRegister: document.getElementById('tab-register'),
+      modeHint: document.getElementById('mode-hint'),
+      statusBanner: document.getElementById('status-banner'),
+      activeSessionBox: document.getElementById('active-session-box'),
+      sessionExpiryText: document.getElementById('session-expiry-text'),
+      openAppBtn: document.getElementById('open-app-btn'),
+      logoutBtn: document.getElementById('logout-btn'),
+      authForm: document.getElementById('auth-form'),
+      usernameInput: document.getElementById('username'),
+      passwordInput: document.getElementById('password'),
+      togglePasswordBtn: document.getElementById('toggle-password'),
+      eyeOpenIcon: document.getElementById('eye-open-icon'),
+      eyeClosedIcon: document.getElementById('eye-closed-icon'),
+      strengthWrapper: document.getElementById('strength-wrapper'),
+      strengthFill: document.getElementById('strength-fill'),
+      strengthLabel: document.getElementById('strength-label'),
+      confirmGroup: document.getElementById('confirm-group'),
+      confirmInput: document.getElementById('confirm-password'),
+      autoRedirectCheckbox: document.getElementById('auto-redirect'),
+      submitBtn: document.getElementById('submit-btn'),
+      btnSpinner: document.getElementById('btn-spinner'),
+      btnLabel: document.getElementById('btn-label'),
+      resetBtn: document.getElementById('reset-btn'),
+    };
+  }
+
   function initTheme() {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     applyTheme(savedTheme() || (media.matches ? 'dark' : 'light'), false);
 
-    els.themeToggle.addEventListener('click', () => {
+    ui.themeToggle.addEventListener('click', () => {
       const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       applyTheme(next, true);
       try {
         localStorage.setItem(THEME_KEY, next);
       } catch {
-        /* abaikan */
+        // Abaikan jika penyimpanan diblokir
       }
     });
 
@@ -575,73 +109,563 @@
       if (!savedTheme()) applyTheme(e.matches ? 'dark' : 'light', true);
     };
     if (media.addEventListener) media.addEventListener('change', onSystemChange);
-  }
-
-  function bindEvents() {
-    els.prevMonth.addEventListener('click', () => shiftMonth(-1));
-    els.nextMonth.addEventListener('click', () => shiftMonth(1));
-    els.todayBtn.addEventListener('click', () => selectDate(todayISO()));
-
-    els.grid.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-date]');
-      if (!btn) return;
-      const iso = btn.dataset.date;
-      selectDate(iso);
-      const again = els.grid.querySelector(`[data-date="${iso}"]`);
-      if (again) again.focus();
-    });
-
-    els.txList.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-action]');
-      if (!btn) return;
-      if (btn.dataset.action === 'edit') startEdit(btn.dataset.id);
-      else if (btn.dataset.action === 'delete') removeTransaction(btn.dataset.id);
-    });
-
-    els.addNoteBtn.addEventListener('click', () => {
-      if (state.editingId) resetForm();
-      else els.date.value = state.selectedDate;
-      focusForm();
-    });
-
-    els.form.addEventListener('submit', handleSubmit);
-    els.cancelEdit.addEventListener('click', () => resetForm());
-
-    els.form.querySelectorAll('input[name="type"]').forEach((radio) => {
-      radio.addEventListener('change', () => fillCategories(currentType()));
-    });
-
-    // Format nominal otomatis: 1500000 → 1.500.000
-    els.amount.addEventListener('input', () => {
-      const digits = els.amount.value.replace(/\D/g, '').slice(0, MAX_AMOUNT_DIGITS);
-      els.amount.value = digits ? Number(digits).toLocaleString('id-ID') : '';
-    });
-
-    els.date.addEventListener('change', () => {
-      if (state.editingId || !isValidISO(els.date.value)) return;
-      state.selectedDate = els.date.value;
-      const dt = parseISO(els.date.value);
-      state.viewYear = dt.getFullYear();
-      state.viewMonth = dt.getMonth();
-      renderAll();
-    });
 
     window.addEventListener('storage', (e) => {
-      if (e.key === STORAGE_KEY) {
-        state.transactions = loadTransactions();
-        renderAll();
+      if (e.key === THEME_KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
+        applyTheme(e.newValue, true);
       }
     });
   }
-  
-  function init() {
-    initTheme();
-    fillCategories('expense');
-    els.date.value = state.selectedDate;
-    updateFormMode();
-    bindEvents();
-    renderAll();
+
+  /* ------------------------------------------------------------------------
+   * Utility Storage & Keamanan Dasar
+   * --------------------------------------------------------------------- */
+  function readJsonStorage(storage, key) {
+    try {
+      const raw = storage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   }
 
-  init();
+  function writeJsonStorage(storage, key, value) {
+    try {
+      storage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function removeStorageKey(storage, key) {
+    try {
+      storage.removeItem(key);
+    } catch {
+      // Abaikan jika akses storage diblokir browser
+    }
+  }
+
+  function normalizeUsername(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function isHex(str, expectedLen) {
+    return typeof str === 'string' && new RegExp(`^[0-9a-f]{${expectedLen}}$`, 'i').test(str);
+  }
+
+  function constantTimeEqual(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) {
+      return false;
+    }
+    let diff = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  function evaluatePasswordStrength(password) {
+    if (!password) {
+      return { score: 0, label: 'Belum diisi', className: 'strength-fill--empty' };
+    }
+    let score = 0;
+    if (password.length >= 8) score += 1;
+    if (password.length >= 12) score += 1;
+    if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
+    if (/\d/.test(password)) score += 1;
+    if (/[^A-Za-z0-9]/.test(password)) score += 1;
+
+    if (score <= 1) {
+      return { score, label: 'Lemah (tambahkan huruf besar/angka/simbol)', className: 'strength-fill--weak' };
+    }
+    if (score === 2) {
+      return { score, label: 'Cukup', className: 'strength-fill--fair' };
+    }
+    if (score <= 4) {
+      return { score, label: 'Kuat', className: 'strength-fill--strong' };
+    }
+    return { score, label: 'Sangat kuat', className: 'strength-fill--excellent' };
+  }
+
+  function hasActiveSession() {
+    const record = readJsonStorage(localStorage, CONFIG.STORAGE_USER_KEY);
+    const env = readJsonStorage(sessionStorage, CONFIG.STORAGE_SESSION_KEY);
+    if (!record || !isHex(record.userHash, 64) || !env || typeof env !== 'object') {
+      return false;
+    }
+    return (
+      env.version === CONFIG.PROTOCOL_VERSION &&
+      env.alg === 'AES-256-CBC+HMAC-SHA256' &&
+      isHex(env.salt, 32) &&
+      isHex(env.iv, 32) &&
+      isHex(env.mac, 64) &&
+      env.userHash === record.userHash &&
+      typeof env.ciphertext === 'string' &&
+      env.ciphertext.length >= 16 &&
+      typeof env.expiresAt === 'number' &&
+      Number.isFinite(env.expiresAt) &&
+      Date.now() < env.expiresAt
+    );
+  }
+
+  /* ------------------------------------------------------------------------
+   * Rate Limit Simulasi
+   * --------------------------------------------------------------------- */
+  function getRateState() {
+    const saved = readJsonStorage(sessionStorage, CONFIG.STORAGE_RATE_KEY);
+    if (!saved || typeof saved !== 'object') {
+      return { attempts: 0, lockedUntil: 0 };
+    }
+    return {
+      attempts: Number.isInteger(saved.attempts) ? saved.attempts : 0,
+      lockedUntil: Number.isFinite(saved.lockedUntil) ? saved.lockedUntil : 0,
+    };
+  }
+
+  function recordFailedAttempt() {
+    const current = getRateState();
+    const nextAttempts = current.attempts + 1;
+    if (nextAttempts >= CONFIG.MAX_ATTEMPTS) {
+      writeJsonStorage(sessionStorage, CONFIG.STORAGE_RATE_KEY, {
+        attempts: 0,
+        lockedUntil: Date.now() + CONFIG.LOCKOUT_MS,
+      });
+      return { locked: true, remaining: 0 };
+    }
+    writeJsonStorage(sessionStorage, CONFIG.STORAGE_RATE_KEY, {
+      attempts: nextAttempts,
+      lockedUntil: 0,
+    });
+    return { locked: false, remaining: CONFIG.MAX_ATTEMPTS - nextAttempts };
+  }
+
+  function clearRateState() {
+    removeStorageKey(sessionStorage, CONFIG.STORAGE_RATE_KEY);
+  }
+
+  /* ------------------------------------------------------------------------
+   * Operasi Kriptografi (CryptoJS)
+   * --------------------------------------------------------------------- */
+  function isValidIterationCount(value) {
+    return Number.isInteger(value) && value >= 1000 && value <= 2000000;
+  }
+
+  function createAuthRecord(username, password) {
+    const normalizedUser = normalizeUsername(username);
+    const salt = CryptoJS.lib.WordArray.random(CONFIG.SALT_BYTES);
+    const userHash = CryptoJS.HmacSHA256(`user:${normalizedUser}`, salt).toString(CryptoJS.enc.Hex);
+
+    const verifierHash = CryptoJS.PBKDF2(`${normalizedUser}\x00${password}`, salt, {
+      keySize: CONFIG.VERIFIER_WORDS,
+      iterations: CONFIG.PBKDF2_ITERATIONS,
+      hasher: CryptoJS.algo.SHA256,
+    }).toString(CryptoJS.enc.Hex);
+
+    return {
+      version: CONFIG.PROTOCOL_VERSION,
+      kdf: 'PBKDF2-HMAC-SHA256',
+      iterations: CONFIG.PBKDF2_ITERATIONS,
+      salt: salt.toString(CryptoJS.enc.Hex),
+      userHash,
+      verifierHash,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  function verifyAuthRecord(record, username, password) {
+    if (
+      !record ||
+      typeof record.salt !== 'string' ||
+      typeof record.userHash !== 'string' ||
+      typeof record.verifierHash !== 'string' ||
+      !isValidIterationCount(record.iterations)
+    ) {
+      return false;
+    }
+
+    const normalizedUser = normalizeUsername(username);
+    const salt = CryptoJS.enc.Hex.parse(record.salt);
+    const candidateUserHash = CryptoJS.HmacSHA256(`user:${normalizedUser}`, salt).toString(CryptoJS.enc.Hex);
+    const candidateVerifier = CryptoJS.PBKDF2(`${normalizedUser}\x00${password}`, salt, {
+      keySize: CONFIG.VERIFIER_WORDS,
+      iterations: record.iterations,
+      hasher: CryptoJS.algo.SHA256,
+    }).toString(CryptoJS.enc.Hex);
+
+    const userMatch = constantTimeEqual(candidateUserHash, record.userHash);
+    const passMatch = constantTimeEqual(candidateVerifier, record.verifierHash);
+    return userMatch && passMatch;
+  }
+
+  function deriveSubkeys(passphrase, saltWordArray, iterations) {
+    const derived = CryptoJS.PBKDF2(passphrase, saltWordArray, {
+      keySize: CONFIG.ENC_KEY_WORDS + CONFIG.MAC_KEY_WORDS,
+      iterations,
+      hasher: CryptoJS.algo.SHA256,
+    });
+
+    const encKey = CryptoJS.lib.WordArray.create(
+      derived.words.slice(0, CONFIG.ENC_KEY_WORDS),
+      CONFIG.ENC_KEY_WORDS * 4
+    );
+    const macKey = CryptoJS.lib.WordArray.create(
+      derived.words.slice(CONFIG.ENC_KEY_WORDS, CONFIG.ENC_KEY_WORDS + CONFIG.MAC_KEY_WORDS),
+      CONFIG.MAC_KEY_WORDS * 4
+    );
+    return { encKey, macKey };
+  }
+
+  function encryptCredentialPayload(payloadObj, passphrase, userHash, expiresAt) {
+    const salt = CryptoJS.lib.WordArray.random(CONFIG.SALT_BYTES);
+    const iv = CryptoJS.lib.WordArray.random(CONFIG.IV_BYTES);
+    const { encKey, macKey } = deriveSubkeys(passphrase, salt, CONFIG.PBKDF2_ITERATIONS);
+
+    const encrypted = CryptoJS.AES.encrypt(JSON.stringify(payloadObj), encKey, {
+      iv,
+      mode: CryptoJS.mode.CBC,
+      padding: CryptoJS.pad.Pkcs7,
+    });
+
+    const saltHex = salt.toString(CryptoJS.enc.Hex);
+    const ivHex = iv.toString(CryptoJS.enc.Hex);
+    const ciphertext = encrypted.ciphertext.toString(CryptoJS.enc.Base64);
+    const macMessage = `${CONFIG.PROTOCOL_VERSION}.${saltHex}.${ivHex}.${ciphertext}.${userHash}.${expiresAt}`;
+    const mac = CryptoJS.HmacSHA256(macMessage, macKey).toString(CryptoJS.enc.Hex);
+
+    return {
+      version: CONFIG.PROTOCOL_VERSION,
+      alg: 'AES-256-CBC+HMAC-SHA256',
+      kdf: 'PBKDF2-HMAC-SHA256',
+      iterations: CONFIG.PBKDF2_ITERATIONS,
+      salt: saltHex,
+      iv: ivHex,
+      ciphertext,
+      mac,
+      userHash,
+      timestamp: payloadObj.timestamp,
+      expiresAt,
+    };
+  }
+
+  function verifyEnvelopeIntegrity(envelope, passphrase) {
+    if (
+      !envelope ||
+      typeof envelope !== 'object' ||
+      typeof passphrase !== 'string' ||
+      !isHex(envelope.salt, 32) ||
+      !isHex(envelope.iv, 32) ||
+      !isHex(envelope.mac, 64) ||
+      !isHex(envelope.userHash, 64) ||
+      typeof envelope.ciphertext !== 'string' ||
+      typeof envelope.expiresAt !== 'number' ||
+      !Number.isFinite(envelope.expiresAt) ||
+      !isValidIterationCount(envelope.iterations)
+    ) {
+      return false;
+    }
+
+    const salt = CryptoJS.enc.Hex.parse(envelope.salt);
+    const iv = CryptoJS.enc.Hex.parse(envelope.iv);
+    const { encKey, macKey } = deriveSubkeys(passphrase, salt, envelope.iterations);
+
+    const macMessage = `${envelope.version}.${envelope.salt}.${envelope.iv}.${envelope.ciphertext}.${envelope.userHash}.${envelope.expiresAt}`;
+    const expectedMac = CryptoJS.HmacSHA256(macMessage, macKey).toString(CryptoJS.enc.Hex);
+    if (!constantTimeEqual(expectedMac, envelope.mac)) {
+      return false;
+    }
+
+    try {
+      const cipherParams = CryptoJS.lib.CipherParams.create({
+        ciphertext: CryptoJS.enc.Base64.parse(envelope.ciphertext),
+      });
+      const decrypted = CryptoJS.AES.decrypt(cipherParams, encKey, {
+        iv,
+        mode: CryptoJS.mode.CBC,
+        padding: CryptoJS.pad.Pkcs7,
+      });
+      const parsed = JSON.parse(decrypted.toString(CryptoJS.enc.Utf8));
+      return parsed.expiresAt === envelope.expiresAt && Date.now() < envelope.expiresAt;
+    } catch {
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+   * Pembaruan Antarmuka
+   * --------------------------------------------------------------------- */
+  function showStatus(message, type = 'info') {
+    ui.statusBanner.textContent = message;
+    ui.statusBanner.className = `status-banner ${type}`;
+  }
+
+  function hideStatus() {
+    ui.statusBanner.textContent = '';
+    ui.statusBanner.className = 'status-banner hidden';
+  }
+
+  function setLoading(loading, customLabel = null) {
+    state.isSubmitting = loading;
+    ui.submitBtn.disabled = loading;
+    ui.btnSpinner.classList.toggle('hidden', !loading);
+    if (loading) {
+      ui.btnLabel.textContent = customLabel || 'Memproses...';
+    } else {
+      ui.btnLabel.textContent = state.mode === 'register' ? 'Buat Akun KostSaver' : 'Masuk ke KostSaver';
+    }
+  }
+
+  function setMode(nextMode) {
+    if (state.isSubmitting) return;
+    state.mode = nextMode;
+    const isRegister = nextMode === 'register';
+
+    ui.tabLogin.classList.toggle('active', !isRegister);
+    ui.tabLogin.setAttribute('aria-selected', String(!isRegister));
+    ui.tabRegister.classList.toggle('active', isRegister);
+    ui.tabRegister.setAttribute('aria-selected', String(isRegister));
+
+    ui.confirmGroup.classList.toggle('hidden', !isRegister);
+    ui.strengthWrapper.classList.toggle('hidden', !isRegister);
+    ui.confirmInput.required = isRegister;
+    ui.passwordInput.setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
+    ui.btnLabel.textContent = isRegister ? 'Buat Akun KostSaver' : 'Masuk ke KostSaver';
+    ui.modeHint.textContent = isRegister
+      ? 'Buat akun lokal untuk mengunci catatan keuanganmu di perangkat ini.'
+      : 'Masukkan username dan password untuk membuka catatan keuangan KostSaver.';
+
+    hideStatus();
+  }
+
+  function updateStrengthMeter() {
+    const result = evaluatePasswordStrength(ui.passwordInput.value);
+    ui.strengthFill.className = `strength-fill ${result.className}`;
+    ui.strengthLabel.textContent = result.label;
+  }
+
+  function renderSessionBox() {
+    const envelope = readJsonStorage(sessionStorage, CONFIG.STORAGE_SESSION_KEY);
+    const active = hasActiveSession();
+
+    ui.activeSessionBox.classList.toggle('hidden', !active);
+    if (active && envelope) {
+      const expiry = new Date(envelope.expiresAt).toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      ui.sessionExpiryText.textContent = `Berlaku hingga pukul ${expiry}.`;
+    }
+  }
+
+  function togglePasswordVisibility() {
+    const isHidden = ui.passwordInput.type === 'password';
+    ui.passwordInput.type = isHidden ? 'text' : 'password';
+    ui.confirmInput.type = isHidden ? 'text' : 'password';
+    ui.eyeOpenIcon.classList.toggle('hidden', isHidden);
+    ui.eyeClosedIcon.classList.toggle('hidden', !isHidden);
+    ui.togglePasswordBtn.setAttribute('aria-pressed', String(isHidden));
+    ui.togglePasswordBtn.setAttribute('aria-label', isHidden ? 'Sembunyikan password' : 'Tampilkan password');
+  }
+
+  function applyRedirectReason() {
+    const params = new URLSearchParams(window.location.search);
+    const reason = params.get('reason');
+    if (!reason) return;
+
+    const messages = {
+      unauthorized: ['Silakan masuk terlebih dahulu untuk membuka KostSaver.', 'info'],
+      expired: ['Sesi login kamu sudah berakhir. Silakan masuk kembali.', 'error'],
+      logout: ['Kamu berhasil keluar. Catatan KostSaver sudah dikunci.', 'success'],
+    };
+
+    if (messages[reason]) {
+      showStatus(messages[reason][0], messages[reason][1]);
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }
+
+  /* ------------------------------------------------------------------------
+   * Handler Form & Aksi
+   * --------------------------------------------------------------------- */
+  function handleRegister(username, password, confirmPassword) {
+    const normalizedUser = normalizeUsername(username);
+    if (normalizedUser.length < 3) {
+      showStatus('Username minimal 3 karakter.', 'error');
+      return;
+    }
+
+    const strength = evaluatePasswordStrength(password);
+    if (password.length < 8 || strength.score < 2) {
+      showStatus('Password terlalu lemah. Gunakan minimal 8 karakter dengan variasi huruf, angka, atau simbol.', 'error');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      showStatus('Konfirmasi password tidak cocok.', 'error');
+      return;
+    }
+
+    setLoading(true, 'Menyimpan akun...');
+    window.setTimeout(() => {
+      try {
+        const record = createAuthRecord(normalizedUser, password);
+        if (!writeJsonStorage(localStorage, CONFIG.STORAGE_USER_KEY, record)) {
+          showStatus('Gagal menyimpan akun ke LocalStorage browser.', 'error');
+          return;
+        }
+        clearRateState();
+        removeStorageKey(sessionStorage, CONFIG.STORAGE_SESSION_KEY);
+        ui.passwordInput.value = '';
+        ui.confirmInput.value = '';
+        updateStrengthMeter();
+        setMode('login');
+        renderSessionBox();
+        showStatus('Akun berhasil dibuat. Silakan masuk ke KostSaver.', 'success');
+      } finally {
+        setLoading(false);
+      }
+    }, 40);
+  }
+
+  function handleLogin(username, password) {
+    const rate = getRateState();
+    if (rate.lockedUntil > Date.now()) {
+      const waitSeconds = Math.ceil((rate.lockedUntil - Date.now()) / 1000);
+      showStatus(`Terlalu banyak percobaan gagal. Tunggu ${waitSeconds} detik.`, 'error');
+      return;
+    }
+
+    const record = readJsonStorage(localStorage, CONFIG.STORAGE_USER_KEY);
+    if (!record) {
+      setMode('register');
+      showStatus('Belum ada akun tersimpan. Silakan buat akun terlebih dahulu.', 'info');
+      return;
+    }
+
+    if (!normalizeUsername(username) || !password) {
+      showStatus('Username dan password wajib diisi.', 'error');
+      return;
+    }
+
+    setLoading(true, 'Memverifikasi...');
+    window.setTimeout(() => {
+      let willRedirect = false;
+      try {
+        if (!verifyAuthRecord(record, username, password)) {
+          const result = recordFailedAttempt();
+          if (result.locked) {
+            showStatus('Batas 5 percobaan tercapai. Formulir dikunci 30 detik.', 'error');
+          } else {
+            showStatus(`Username atau password salah. Sisa percobaan: ${result.remaining}.`, 'error');
+          }
+          return;
+        }
+
+        clearRateState();
+        const now = Date.now();
+        const expiresAt = now + CONFIG.SESSION_TTL_MS;
+
+        const payload = {
+          username: normalizeUsername(username),
+          password,
+          nonce: CryptoJS.lib.WordArray.random(12).toString(CryptoJS.enc.Hex),
+          timestamp: new Date(now).toISOString(),
+          expiresAt,
+        };
+
+        const envelope = encryptCredentialPayload(payload, password, record.userHash, expiresAt);
+        if (!verifyEnvelopeIntegrity(envelope, password)) {
+          showStatus('Gagal memverifikasi sesi terenkripsi.', 'error');
+          return;
+        }
+
+        writeJsonStorage(sessionStorage, CONFIG.STORAGE_SESSION_KEY, envelope);
+        ui.passwordInput.value = '';
+        ui.confirmInput.value = '';
+        renderSessionBox();
+
+        if (ui.autoRedirectCheckbox && ui.autoRedirectCheckbox.checked) {
+          willRedirect = true;
+          setLoading(true, 'Membuka KostSaver...');
+          showStatus('Berhasil masuk! Mengalihkan ke KostSaver...', 'success');
+          state.redirectTimer = window.setTimeout(() => {
+            window.location.replace(CONFIG.REDIRECT_TARGET);
+          }, 550);
+        } else {
+          showStatus('Berhasil masuk. Klik tombol "Buka KostSaver" di atas untuk lanjut.', 'success');
+        }
+      } finally {
+        if (!willRedirect) {
+          setLoading(false);
+        }
+      }
+    }, 40);
+  }
+
+  function handleFormSubmit(event) {
+    event.preventDefault();
+    if (state.isSubmitting) return;
+    if (state.mode === 'register') {
+      handleRegister(ui.usernameInput.value, ui.passwordInput.value, ui.confirmInput.value);
+    } else {
+      handleLogin(ui.usernameInput.value, ui.passwordInput.value);
+    }
+  }
+
+  function handleLogout() {
+    if (state.redirectTimer) {
+      window.clearTimeout(state.redirectTimer);
+      state.redirectTimer = null;
+    }
+    removeStorageKey(sessionStorage, CONFIG.STORAGE_SESSION_KEY);
+    setLoading(false);
+    renderSessionBox();
+    showStatus('Sesi aktif telah dihapus.', 'info');
+  }
+
+  function handleResetDemo() {
+    if (!window.confirm('Hapus akun login tersimpan? Catatan keuangan KostSaver tetap aman.')) {
+      return;
+    }
+    if (state.redirectTimer) {
+      window.clearTimeout(state.redirectTimer);
+      state.redirectTimer = null;
+    }
+    removeStorageKey(localStorage, CONFIG.STORAGE_USER_KEY);
+    removeStorageKey(sessionStorage, CONFIG.STORAGE_SESSION_KEY);
+    clearRateState();
+    ui.authForm.reset();
+    if (ui.autoRedirectCheckbox) ui.autoRedirectCheckbox.checked = true;
+    updateStrengthMeter();
+    setLoading(false);
+    setMode('register');
+    renderSessionBox();
+    showStatus('Akun login berhasil direset. Data KostSaver tetap aman.', 'info');
+  }
+
+  function init() {
+    cacheElements();
+    initTheme();
+
+    if (typeof window.CryptoJS === 'undefined') {
+      ui.submitBtn.disabled = true;
+      showStatus('Library CryptoJS gagal dimuat dari CDN. Periksa koneksi internet atau konfigurasi CSP.', 'error');
+      return;
+    }
+
+    ui.tabLogin.addEventListener('click', () => setMode('login'));
+    ui.tabRegister.addEventListener('click', () => setMode('register'));
+    ui.togglePasswordBtn.addEventListener('click', togglePasswordVisibility);
+    ui.passwordInput.addEventListener('input', updateStrengthMeter);
+    ui.authForm.addEventListener('submit', handleFormSubmit);
+    ui.logoutBtn.addEventListener('click', handleLogout);
+    ui.resetBtn.addEventListener('click', handleResetDemo);
+
+    const hasAccount = Boolean(readJsonStorage(localStorage, CONFIG.STORAGE_USER_KEY));
+    setMode(hasAccount ? 'login' : 'register');
+    renderSessionBox();
+    applyRedirectReason();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
 })();
