@@ -11,8 +11,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 
-  <script src="auth-guard.js"></script>
-
   <script>
     (function () {
       try {
@@ -203,11 +201,14 @@
   </main>
 
   <footer class="app-footer container">
-    <p>Data tersimpan di perangkatmu lewat LocalStorage — tidak dikirim ke mana pun.</p>
+    <p>Data tersinkron otomatis ke akun Supabase kamu.</p>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../supabase-config.js"></script>
+  <script src="auth-guard.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

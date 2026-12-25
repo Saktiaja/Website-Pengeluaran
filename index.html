@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#f4f5fb" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+    content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self';"
   />
   <title>Masuk — KostSaver</title>
 
@@ -17,12 +17,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 
-  <!--
-    CryptoJS 4.2.0 via CDN resmi cdnjs.
-    Untuk produksi, tambahkan atribut integrity="sha512-..." dan crossorigin="anonymous"
-    dari halaman library di cdnjs.com.
-  -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="supabase-config.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -79,23 +75,20 @@
             Buka KostSaver &rarr;
           </a>
           <button id="logout-btn" class="btn btn-danger btn-sm" type="button">
-            Hapus Sesi
+            Keluar Sesi
           </button>
         </div>
       </div>
 
       <form id="auth-form" autocomplete="off" novalidate>
         <div class="field">
-          <label for="username">Username</label>
+          <label for="username">Email</label>
           <input
             id="username"
-            name="username"
-            type="text"
-            placeholder="contoh: anakkost"
-            minlength="3"
-            maxlength="64"
-            autocomplete="username"
-            spellcheck="false"
+            name="email"
+            type="email"
+            placeholder="contoh: kamu@email.com"
+            autocomplete="email"
             required
           />
         </div>
@@ -163,13 +156,12 @@
       </form>
 
       <div class="card-footer">
-        <span class="meta-text">Terenkripsi lokal di perangkatmu</span>
-        <button id="reset-btn" class="link-btn" type="button">Reset Akun</button>
+        <span class="meta-text">Tersinkron otomatis via Supabase</span>
       </div>
     </section>
 
     <footer class="auth-footer">
-      <p>Kredensial diverifikasi dengan PBKDF2-SHA256 &amp; AES-256-CBC (HMAC-SHA256) tanpa menyimpan teks biasa.</p>
+      <p>Autentikasi dan catatan keuangan dilindungi Supabase Auth &amp; Row Level Security.</p>
     </footer>
   </main>
 </body>

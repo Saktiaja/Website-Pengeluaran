@@ -179,6 +179,57 @@
     editingId: null,
   };
 
+  /* ------------------------------------------------------------------------
+   * Sinkronisasi Supabase
+   * --------------------------------------------------------------------- */
+  async function syncFromSupabase() {
+    if (!window.sb || !window.kostUser) return;
+    const { data, error } = await window.sb
+      .from('transactions')
+      .select('id, type, amount, category, description, date, created_at')
+      .order('created_at', { ascending: false });
+
+    if (error || !Array.isArray(data)) return;
+
+    state.transactions = data.map((t) => ({
+      id: t.id,
+      type: t.type,
+      amount: Number(t.amount),
+      category: CAT_BY_ID[t.category]
+        ? t.category
+        : t.type === 'income'
+        ? 'lain-masuk'
+        : 'lain-keluar',
+      description: t.description || '',
+      date: t.date,
+      createdAt: Number(t.created_at) || 0,
+    }));
+
+    saveTransactions();
+    renderAll();
+  }
+
+  async function upsertTransactionCloud(tx) {
+    if (!window.sb || !window.kostUser) return;
+    const { error } = await window.sb.from('transactions').upsert({
+      id: tx.id,
+      user_id: window.kostUser.id,
+      type: tx.type,
+      amount: tx.amount,
+      category: tx.category,
+      description: tx.description,
+      date: tx.date,
+      created_at: tx.createdAt,
+    });
+    if (error) toast('Gagal sinkron ke cloud: ' + error.message);
+  }
+
+  async function deleteTransactionCloud(id) {
+    if (!window.sb || !window.kostUser) return;
+    const { error } = await window.sb.from('transactions').delete().eq('id', id);
+    if (error) toast('Gagal menghapus dari cloud: ' + error.message);
+  }
+
   function sumByType(list) {
     let income = 0;
     let expense = 0;
@@ -195,7 +246,7 @@
 
   function renderSummary() {
     const all = sumByType(state.transactions);
-    const balance = all.income - all.expense; // Saldo = Pemasukan − Pengeluaran
+    const balance = all.income - all.expense;
     els.totalBalance.textContent = (balance < 0 ? '−' : '') + rupiah(Math.abs(balance));
     els.hero.classList.toggle('is-negative', balance < 0);
 
@@ -216,7 +267,7 @@
     const { viewYear: y, viewMonth: m } = state;
     els.monthLabel.textContent = monthFmt.format(new Date(y, m, 1));
 
-    const offset = (new Date(y, m, 1).getDay() + 6) % 7; 
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7;
     const daysInMonth = new Date(y, m + 1, 0).getDate();
     const today = todayISO();
 
@@ -469,12 +520,13 @@
     }
 
     const wasEditing = Boolean(state.editingId);
+    let savedTx;
 
     if (wasEditing) {
-      const t = state.transactions.find((x) => x.id === state.editingId);
-      if (t) Object.assign(t, { type, amount, category, description, date });
+      savedTx = state.transactions.find((x) => x.id === state.editingId);
+      if (savedTx) Object.assign(savedTx, { type, amount, category, description, date });
     } else {
-      state.transactions.push({
+      savedTx = {
         id: newId(),
         type,
         amount,
@@ -482,10 +534,12 @@
         description,
         date,
         createdAt: Date.now(),
-      });
+      };
+      state.transactions.push(savedTx);
     }
 
     saveTransactions();
+    if (savedTx) upsertTransactionCloud(savedTx);
     state.editingId = null;
     resetFormFields();
     selectDate(date);
@@ -522,6 +576,7 @@
 
     state.transactions = state.transactions.filter((x) => x.id !== id);
     saveTransactions();
+    deleteTransactionCloud(id);
     if (state.editingId === id) resetForm();
     renderAll();
     toast('Catatan dihapus');
@@ -611,7 +666,6 @@
       radio.addEventListener('change', () => fillCategories(currentType()));
     });
 
-    // Format nominal otomatis: 1500000 → 1.500.000
     els.amount.addEventListener('input', () => {
       const digits = els.amount.value.replace(/\D/g, '').slice(0, MAX_AMOUNT_DIGITS);
       els.amount.value = digits ? Number(digits).toLocaleString('id-ID') : '';
@@ -633,7 +687,7 @@
       }
     });
   }
-  
+
   function init() {
     initTheme();
     fillCategories('expense');
@@ -641,6 +695,7 @@
     updateFormMode();
     bindEvents();
     renderAll();
+    syncFromSupabase();
   }
 
   init();
